@@ -1,8 +1,8 @@
 package iavl
 
 import (
-	"encoding/hex"
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"runtime"
