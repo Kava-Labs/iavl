@@ -781,7 +781,7 @@ func (tree *MutableTree) SaveVersion() ([]byte, int64, error) {
 		// The root node on a new tree is always at version 1 to maintain app
 		// hash backwards compatibility:
 		// InitialVersion != nodekey.Version
-		if tree.ndb.opts.InitialVersion > 1 && version == int64(tree.ndb.opts.InitialVersion) {
+		if version > 1 && uint64(version) == tree.ndb.opts.InitialVersion {
 			// SaveRoot is meant for saving a tree when there are no updates, which
 			// simply creates a reference node to the root node. We reuse this to
 			// create a reference node at InitialVersion with value of the root

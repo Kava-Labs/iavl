@@ -1478,7 +1478,7 @@ func TestReferenceRootPruning(t *testing.T) {
 func TestMutableTree_InitialVersion_FirstVersion(t *testing.T) {
 	db := dbm.NewMemDB()
 
-	initialVersion := int64(1000)
+	const initialVersion int64 = 1000
 	tree := NewMutableTree(db, 0, false, NewNopLogger(), InitialVersionOption(uint64(initialVersion)))
 
 	_, err := tree.Set([]byte("hello"), []byte("world"))
@@ -1624,7 +1624,7 @@ func TestMutableTree_InitialVersion_Empty(t *testing.T) {
 
 	db := dbm.NewMemDB()
 
-	initialVersion := int64(1000)
+	const initialVersion int64 = 1000
 	tree := NewMutableTree(db, 0, false, NewNopLogger(), InitialVersionOption(uint64(initialVersion)))
 
 	require.NotPanics(t, func() {
@@ -1667,7 +1667,7 @@ func TestMutableTree_InitialVersion_Prune(t *testing.T) {
 
 	db := dbm.NewMemDB()
 
-	initialVersion := int64(1000)
+	const initialVersion int64 = 1000
 	tree := NewMutableTree(db, 0, false, NewNopLogger(), InitialVersionOption(uint64(initialVersion)))
 
 	key := []byte("hello")
@@ -1721,15 +1721,16 @@ func TestMutableTree_InitialVersion_Prune(t *testing.T) {
 }
 
 func TestMutableTree_InitialVersion_NodeDB_Version(t *testing.T) {
-	testInitialVersions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	testInitialVersions := []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 
 	var expTreeHash []byte
 
-	for _, initialVersion := range testInitialVersions {
+	for _, firstVersion := range testInitialVersions {
+		initialVersion := int64(firstVersion)
 		t.Run(fmt.Sprintf("InitialVersion(%d)", initialVersion), func(t *testing.T) {
 			db := dbm.NewMemDB()
 
-			tree := NewMutableTree(db, 0, false, NewNopLogger(), InitialVersionOption(uint64(initialVersion)))
+			tree := NewMutableTree(db, 0, false, NewNopLogger(), InitialVersionOption(uint64(firstVersion)))
 
 			_, err := tree.Set([]byte("hello"), []byte("world"))
 			require.NoError(t, err)
@@ -1810,7 +1811,7 @@ func TestMutableTree_InitialVersion_LoadVersionForOverwriting(t *testing.T) {
 
 	db := dbm.NewMemDB()
 
-	initialVersion := int64(1000)
+	const initialVersion int64 = 1000
 	tree := NewMutableTree(db, 0, false, NewNopLogger(), InitialVersionOption(uint64(initialVersion)))
 
 	key := []byte("hello")
