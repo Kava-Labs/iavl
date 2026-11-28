@@ -1517,9 +1517,10 @@ func TestMutableTree_InitialVersion_FirstVersion(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorContains(t, err, "error reading Node.", "root node at initialVersion should be a reference node")
 
-		_, err = tree.ndb.GetNode(GetRootKey(1))
-		require.Error(t, err)
-		require.ErrorContains(t, err, "Value missing for key", "(1, 1) should not exist")
+		// GetNode can fall back to nonce 0, so check the physical (1, 1) key directly.
+		hasVersionOneRoot, err := tree.ndb.hasVersion(1)
+		require.NoError(t, err)
+		require.False(t, hasVersionOneRoot, "(1, 1) should not exist")
 
 		rnk := &NodeKey{version: 1, nonce: 0}
 		node, err := tree.ndb.GetNode(rnk.GetKey())
