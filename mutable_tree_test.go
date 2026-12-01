@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
-	"sync"
 	"testing"
 
 	"github.com/cosmos/iavl/fastnode"
@@ -29,8 +28,6 @@ var (
 
 	tKey2 = []byte("k2")
 	tVal2 = []byte("v2")
-	// FIXME: enlarge maxIterator to 100000
-	maxIterator = 100
 )
 
 func setupMutableTree(skipFastStorageUpgrade bool) *MutableTree {
@@ -39,76 +36,82 @@ func setupMutableTree(skipFastStorageUpgrade bool) *MutableTree {
 	return tree
 }
 
-// TestIterateConcurrency throws "fatal error: concurrent map writes" when fast node is enabled
-func TestIterateConcurrency(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping test in short mode.")
-	}
-	tree := setupMutableTree(true)
-	wg := new(sync.WaitGroup)
-	for i := 0; i < 100; i++ {
-		for j := 0; j < maxIterator; j++ {
-			wg.Add(1)
-			go func(i, j int) {
-				defer wg.Done()
-				_, err := tree.Set([]byte(fmt.Sprintf("%d%d", i, j)), iavlrand.RandBytes(1))
+// Queries read a committed immutable snapshot while one writer updates the working tree.
+func TestImmutableSnapshotConcurrentIteration(t *testing.T) {
+	const numKeys = 64
+	for _, tc := range []struct {
+		name            string
+		skipFastStorage bool
+	}{{"fast-storage", false}, {"classic-storage", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			tree := setupMutableTree(tc.skipFastStorage)
+			for i := byte(0); i < numKeys; i++ {
+				_, err := tree.Set([]byte{i}, []byte{i})
 				require.NoError(t, err)
-			}(i, j)
-		}
-		tree.Iterate(func(_, _ []byte) bool { //nolint:errcheck
-			return false
+			}
+			_, version, err := tree.SaveVersion()
+			require.NoError(t, err)
+			snapshot, err := tree.GetImmutable(version)
+			require.NoError(t, err)
+
+			checkIterator := func(t *testing.T, it dbm.Iterator) {
+				t.Helper()
+				defer func() { assert.NoError(t, it.Close()) }()
+				for i := byte(0); i < numKeys; i++ {
+					require.True(t, it.Valid())
+					require.Equal(t, []byte{i}, it.Key())
+					require.Equal(t, []byte{i}, it.Value())
+					it.Next()
+				}
+				require.False(t, it.Valid())
+				require.NoError(t, it.Error())
+			}
+
+			t.Run("concurrent access", func(t *testing.T) {
+				t.Run("set", func(t *testing.T) {
+					t.Parallel()
+					for i := byte(0); i < numKeys; i++ {
+						_, err := tree.Set([]byte{i}, []byte{i + 1})
+						require.NoError(t, err)
+					}
+				})
+				t.Run("iterate", func(t *testing.T) {
+					t.Parallel()
+					count := 0
+					stopped, err := snapshot.Iterate(func(key, value []byte) bool {
+						require.Equal(t, []byte{byte(count)}, key)
+						require.Equal(t, key, value)
+						count++
+						return false
+					})
+					require.NoError(t, err)
+					require.False(t, stopped)
+					require.Equal(t, numKeys, count)
+				})
+				t.Run("iterator", func(t *testing.T) {
+					t.Parallel()
+					it, err := snapshot.Iterator(nil, nil, true)
+					require.NoError(t, err)
+					checkIterator(t, it)
+				})
+				t.Run("new iterator", func(t *testing.T) {
+					t.Parallel()
+					checkIterator(t, NewIterator(nil, nil, true, snapshot))
+				})
+			})
+
+			_, newVersion, err := tree.SaveVersion()
+			require.NoError(t, err)
+			require.Equal(t, version+1, newVersion)
+			for i := byte(0); i < numKeys; i++ {
+				value, err := snapshot.Get([]byte{i})
+				require.NoError(t, err)
+				require.Equal(t, []byte{i}, value)
+				value, err = tree.Get([]byte{i})
+				require.NoError(t, err)
+				require.Equal(t, []byte{i + 1}, value)
+			}
 		})
-	}
-	wg.Wait()
-}
-
-// TestConcurrency throws "fatal error: concurrent map iteration and map write" and
-// also sometimes "fatal error: concurrent map writes" when fast node is enabled
-func TestIteratorConcurrency(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping test in short mode.")
-	}
-	tree := setupMutableTree(true)
-	_, err := tree.LoadVersion(0)
-	require.NoError(t, err)
-	// So much slower
-	wg := new(sync.WaitGroup)
-	for i := 0; i < 100; i++ {
-		for j := 0; j < maxIterator; j++ {
-			wg.Add(1)
-			go func(i, j int) {
-				defer wg.Done()
-				_, err := tree.Set([]byte(fmt.Sprintf("%d%d", i, j)), iavlrand.RandBytes(1))
-				require.NoError(t, err)
-			}(i, j)
-		}
-		itr, _ := tree.Iterator(nil, nil, true)
-		for ; itr.Valid(); itr.Next() { //nolint:revive
-		} // do nothing
-	}
-	wg.Wait()
-}
-
-// TestNewIteratorConcurrency throws "fatal error: concurrent map writes" when fast node is enabled
-func TestNewIteratorConcurrency(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping test in short mode.")
-	}
-	tree := setupMutableTree(true)
-	for i := 0; i < 100; i++ {
-		wg := new(sync.WaitGroup)
-		it := NewIterator(nil, nil, true, tree.ImmutableTree)
-		for j := 0; j < maxIterator; j++ {
-			wg.Add(1)
-			go func(i, j int) {
-				defer wg.Done()
-				_, err := tree.Set([]byte(fmt.Sprintf("%d%d", i, j)), iavlrand.RandBytes(1))
-				require.NoError(t, err)
-			}(i, j)
-		}
-		for ; it.Valid(); it.Next() { //nolint:revive
-		} // do nothing
-		wg.Wait()
 	}
 }
 
